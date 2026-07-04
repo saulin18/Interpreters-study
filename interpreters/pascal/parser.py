@@ -1,4 +1,6 @@
 from __future__ import annotations
+from parser_constants import ProcedureCall
+
 
 from errors import ErrorCode, ParserError
 from lexer import Lexer
@@ -68,6 +70,7 @@ class Parser:
                 declarations.extend(self.variable_declaration())
                 self.eat(TokenType.SEMI)
 
+        # Procedure declarations
         while self.current_token.type == TokenType.PROCEDURE:
             self.eat(TokenType.PROCEDURE)
             proc_name = Var(self.current_token)
@@ -113,6 +116,23 @@ class Parser:
         self.eat(TokenType.COLON)
         type_node = self.type_spec()
         return [Param(Var(token), type_node) for token in param_tokens]
+    
+    def proc_call_statement(self) -> ProcedureCall:
+        """proc_call_statement : ID LPAREN (expr (COMMA expr)*)? RPAREN"""
+        proc_name = self.current_token.value
+        self.eat(TokenType.ID)
+        self.eat(TokenType.LPAREN)
+        params = self.expr_list()
+        self.eat(TokenType.RPAREN)
+        return ProcedureCall(proc_name, params, self.current_token)
+    
+    def expr_list(self) -> list[AST]:
+        """expr_list : expr (COMMA expr)*"""
+        nodes: list[AST] = [self.expr()]
+        while self.current_token.type == TokenType.COMMA:
+            self.eat(TokenType.COMMA)
+            nodes.append(self.expr())
+        return nodes
 
     def variable_declaration(self) -> list[AST]:
         """variable_declaration : ID (COMMA ID)* COLON type_spec"""
@@ -171,6 +191,8 @@ class Parser:
             return self.compound_statement()
         if self.current_token.type == TokenType.ID:
             return self.assignment_statement()
+        elif self.current_token.type == TokenType.ID and self.lexer.peek() == "(":
+            return self.proc_call_statement()
         return self.empty()
 
     def assignment_statement(self) -> Assign:

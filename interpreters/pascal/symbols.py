@@ -1,6 +1,8 @@
 from __future__ import annotations
+from parser_constants import ProcedureCall
 
 from collections import OrderedDict
+from typing import NoReturn
 
 from errors import ErrorCode, SemanticError
 from lexer_constants import TokenType
@@ -46,9 +48,11 @@ class BuiltInTypeSymbol(Symbol):
 
 
 class ProcedureSymbol(Symbol):
-    def __init__(self, name: str, params: list[VarSymbol] | None = None) -> None:
+    def __init__(self, name: str, block_ast: Block, params: list[VarSymbol] | None = None, ) -> None:
         super().__init__(name)
         self.params: list[VarSymbol] = params if params is not None else []
+        self.block_ast: Block | None = block_ast
+    
 
     def __str__(self) -> str:
         return (
@@ -96,7 +100,7 @@ class SymbolTable:
         if symbol is not None:
             return symbol
         if current_scope_only:
-            return None
+            return None 
         if self.parent is not None:
             return self.parent.lookup(name)
         return None
@@ -109,7 +113,7 @@ class SemanticAnalyzer(NodeVisitor):
             scope_level=0,
         )
 
-    def error(self, error_code: ErrorCode, token=None, message: str | None = None) -> None:
+    def error(self, error_code: ErrorCode, token=None, message: str | None = None) -> NoReturn:
         raise SemanticError(
             error_code=error_code,
             token=token,
@@ -202,8 +206,10 @@ class SemanticAnalyzer(NodeVisitor):
 
     def visit_ProcedureDeclaration(self, node: ProcedureDeclaration) -> None:
         proc_name = node.name.value
-        proc_symbol = ProcedureSymbol(proc_name)
+        block = node.block
+        proc_symbol = ProcedureSymbol(proc_name, block, [])
         self.current_scope.define(proc_symbol)
+        
 
         print(f"ENTER scope: {proc_name}")
         procedure_scope = SymbolTable(
@@ -241,3 +247,33 @@ class SemanticAnalyzer(NodeVisitor):
         self.visit(node.block)
         self._leave_scope()
         print(f"LEAVE scope: {proc_name}")
+
+    def visit_ProcedureCall(self, node: ProcedureCall) -> None:
+        proc_symbol = self.current_scope.lookup(node.proc_name)
+
+        if proc_symbol is None:
+            self.error(
+                ErrorCode.ID_NOT_FOUND,
+                token=node.token,
+                message=f"{ErrorCode.ID_NOT_FOUND.value} -> {node.proc_name}",
+            )
+
+        if not isinstance(proc_symbol, ProcedureSymbol):
+            self.error(
+                ErrorCode.INVALID_TYPE,
+                token=node.token,
+                message=f"{ErrorCode.INVALID_TYPE.value} -> {node.proc_name}",
+            )
+
+        if len(proc_symbol.params) != len(node.params):
+            self.error(
+                ErrorCode.INVALID_PARAMETERS,
+                token=node.token,
+                message=f"{ErrorCode.INVALID_PARAMETERS.value} -> {node.proc_name}",
+            )
+
+        node.proc_symbol = proc_symbol
+        for param in node.params:
+            self.visit(param)
+        
+      

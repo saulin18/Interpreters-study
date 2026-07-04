@@ -16,6 +16,8 @@ class ErrorCode(Enum):
     INVALID_BLOCK = "Invalid block"
     INVALID_PARAMETER = "Invalid parameter"
     INVALID_RETURN = "Invalid return"
+    INVALID_PARAMETERS = "Invalid parameters"
+    UNEXPECTED_ERROR = "Unexpected error"
 
 
 class Error(Exception):

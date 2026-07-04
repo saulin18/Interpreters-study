@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
+
+from pascal.symbols import ProcedureSymbol
+
 from errors import ErrorCode, ParserError
 from lexer_constants import Token
 
@@ -93,7 +96,18 @@ class ProcedureDeclaration(AST):
         self.params = params
         self.block = block
 
-
+class ProcedureCall(AST):
+    def __init__(
+        self,
+        proc_name: str,
+        params: list[AST],
+        token: Token,
+        proc_symbol: ProcedureSymbol | None = None,
+    ) -> None:
+        self.proc_name = proc_name
+        self.params = params
+        self.token = token
+        self.proc_symbol: ProcedureSymbol | None = proc_symbol
 
 
 class NoOp(AST):

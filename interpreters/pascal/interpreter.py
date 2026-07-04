@@ -1,3 +1,7 @@
+from parser_constants import AST
+from call_stack import ARType
+from call_stack import ActivationRecord
+from parser_constants import ProcedureCall
 from typing import Any
 
 from errors import ErrorCode, SemanticError
@@ -18,12 +22,13 @@ from parser_constants import (
     Var,
     VarDeclaration,
 )
+from call_stack import CallStack
 
 
 class Interpreter(NodeVisitor):
     def __init__(self, text: str) -> None:
         self.parser = Parser(text)
-        self.GLOBAL_SCOPE: dict[str, Any] = {}
+        self.call_stack = CallStack()
 
     def visit_BinOp(self, node: BinOp) -> int | float:
         left = self.visit(node.left)
@@ -67,11 +72,25 @@ class Interpreter(NodeVisitor):
 
     def visit_Assign(self, node: Assign) -> None:
         var_name = node.left.value
-        self.GLOBAL_SCOPE[var_name] = self.visit(node.right)
+        ar = self.call_stack.peek()
+        if ar is None:
+            raise SemanticError(
+                error_code=ErrorCode.UNEXPECTED_ERROR,
+                token=node.left.token,
+                message=f"{ErrorCode.UNEXPECTED_ERROR.value} -> {var_name} - Call stack is empty",
+            )
+        ar[var_name] = self.visit(node.right)
 
     def visit_Var(self, node: Var) -> Any:
         var_name = node.value
-        value = self.GLOBAL_SCOPE.get(var_name)
+        ar = self.call_stack.peek()
+        if ar is None:
+            raise SemanticError(
+                error_code=ErrorCode.UNEXPECTED_ERROR,
+                token=node.token,
+                message=f"{ErrorCode.UNEXPECTED_ERROR.value} -> {var_name} - Call stack is empty",
+            )
+        value = ar.get(var_name)
         if value is None:
             raise SemanticError(
                 error_code=ErrorCode.ID_NOT_FOUND,
@@ -80,9 +99,20 @@ class Interpreter(NodeVisitor):
             )
         return value
 
-    def visit_Program(self, node: Program) -> dict[str, Any]:
+    def visit_Program(self, node: Program):
+        program_name = node.name.value
+
+        ar = ActivationRecord(
+            name=program_name,
+            type=ARType.PROGRAM,
+            nesting_level=1,
+        )
+        self.call_stack.push(ar)
+
         self.visit(node.block)
-        return self.GLOBAL_SCOPE
+
+        self.call_stack.pop()
+
 
     def visit_Block(self, node: Block) -> None:
         for declaration in node.declarations:
@@ -97,6 +127,30 @@ class Interpreter(NodeVisitor):
 
     def visit_Type(self, node: Type) -> None:
         pass
+    
+    def visit_ProcedureCall(self, node: ProcedureCall) -> None:
+        proc_name = node.proc_name
+        
+        ar = ActivationRecord(
+            proc_name, ARType.PROCEDURE,
+            2
+        )
+        
+        proc_symbol = node.proc_symbol
+        assert proc_symbol is not None
+
+        formal_params = proc_symbol.params
+        # Actual params when the procedure is called
+        actual_params = node.params
+
+        for param_symbol, argument_node in zip(formal_params, actual_params):
+            ar[param_symbol.name] = self.visit(argument_node)
+            
+        self.call_stack.push(ar)
+        assert proc_symbol.block_ast is not None
+        self.visit(proc_symbol.block_ast) 
+        
+        self.call_stack.pop()
 
     def interpret(self) -> dict[str, Any]:
         node = self.parser.parse()
