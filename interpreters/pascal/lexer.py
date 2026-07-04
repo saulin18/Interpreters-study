@@ -1,134 +1,54 @@
-from typing import Any
-
-(
-    BEGIN,
-    END,
-    DOT,
-    ID,
-    ASSIGN,
-    SEMI,
-    EOF,
-    INTEGER,
-    PLUS,
-    MINUS,
-    MULT,
-    INTEGER_DIV,
-    LPAREN,
-    RPAREN,
-    COMMA,
-    COLON,
-    PROGRAM,
-    VAR,
-    REAL,
-    REAL_CONST,
-    INTEGER_CONST,
-    FLOAT_DIV,
-) = (
-    "BEGIN",
-    "END",
-    "DOT",
-    "ID",
-    "ASSIGN",
-    "SEMI",
-    "EOF",
-    "INTEGER",
-    "PLUS",
-    "MINUS",
-    "MULT",
-    "INTEGER_DIV",
-    "LPAREN",
-    "RPAREN",
-    "COMMA",
-    "COLON",
-    "PROGRAM",
-    "VAR",
-    "REAL",
-    "REAL_CONST",
-    "INTEGER_CONST",
-    "FLOAT_DIV",
-)
-# Pascal Lexer v1
-
-"""
-BEGIN (to mark the beginning of a compound statement)
-END (to mark the end of a compound statement)
-
-DOT (a token for a dot character ‘.’ required by a Pascal program’s definition)
-ASSIGN (a token for a two character sequence ‘:=’). In Pascal, an assignment operator
-is different than in many other languages like C, Python, Java, Rust, or Go,
-where you would use single character ‘=’ to indicate assignment
-
-SEMI (a token for a semicolon character ‘;’ that is used to mark the end
-of a statement inside a compound statement)
-ID (A token for a valid identifier. Identifiers start with an alphabetical character
-followed by any number of alphanumerical characters)
-"""
-
-
-class Token:
-    def __init__(self, type: str, value: Any):
-        self.type = type
-        self.value = value
-
-    def __str__(self) -> str:
-        return f"Token({self.type}, {self.value})"
-
-    def __repr__(self) -> str:
-        return self.__str__()
-
-
-RESERVED_KEYWORDS = {
-    "PROGRAM": Token("PROGRAM", "PROGRAM"),
-    "VAR": Token("VAR", "VAR"),
-    "DIV": Token("INTEGER_DIV", "DIV"),
-    "INTEGER": Token("INTEGER", "INTEGER"),
-    "REAL": Token("REAL", "REAL"),
-    "BEGIN": Token("BEGIN", "BEGIN"),
-    "END": Token("END", "END"),
-}
+from errors import ErrorCode, LexerError
+from lexer_constants import RESERVED_KEYWORDS, Token, TokenType
 
 
 class Lexer:
-    def __init__(self, text: str):
+    def __init__(self, text: str) -> None:
         self.text = text
         self.pos = 0
-        self.current_char = self.text[0] if self.text else None
+        self.lineno = 1
+        self.column = 1
+        self.current_char: str | None = self.text[0] if self.text else None
 
     def error(self) -> None:
-        """
-        Raise an invalid syntax exception
-        Raises:
-            Exception: Syntax error exception
-        """
-        raise Exception("Invalid syntax")
+        raise LexerError(
+            error_code=ErrorCode.UNEXPECTED_TOKEN,
+            message=(
+                f"Lexer error on '{self.current_char}' "
+                f"line: {self.lineno} column: {self.column}"
+            ),
+        )
 
     def advance(self) -> None:
-        """
-        Advance the position and keep iterating and updating the current char unless it's None
-        """
+        if self.current_char == "\n":
+            self.lineno += 1
+            self.column = 0
 
         self.pos += 1
-
         if self.pos > len(self.text) - 1:
             self.current_char = None
             return
-        self.current_char = self.text[self.pos]
 
-    def skip_comments(self):
+        self.current_char = self.text[self.pos]
+        self.column += 1
+
+    def skip_comments(self) -> None:
         while self.current_char is not None and self.current_char != "}":
             self.advance()
         if self.current_char == "}":
             self.advance()
+        else:
+            self.error()
 
     def skip_whitespace(self) -> None:
-        """
-        If the current char is a whitespace keep iterating
-        """
         while self.current_char is not None and self.current_char.isspace():
             self.advance()
 
     def number(self) -> Token:
+        lineno = self.lineno
+        column = self.column
         result = ""
+
         while self.current_char is not None and self.current_char.isdigit():
             result += self.current_char
             self.advance()
@@ -139,8 +59,9 @@ class Lexer:
             while self.current_char is not None and self.current_char.isdigit():
                 result += self.current_char
                 self.advance()
-            return Token(REAL_CONST, float(result))
-        return Token(INTEGER_CONST, int(result))
+            return Token(TokenType.REAL_CONST, float(result), lineno, column)
+
+        return Token(TokenType.INTEGER_CONST, int(result), lineno, column)
 
     def peek(self) -> str | None:
         """
@@ -155,16 +76,17 @@ class Lexer:
         return self.text[peek_pos]
 
     def _id(self) -> Token:
-        """
-        Handle identifiers and reserved keywords
-        """
+        lineno = self.lineno
+        column = self.column
         result = ""
+
         while self.current_char is not None and self.current_char.isalnum():
             result += self.current_char
             self.advance()
 
-        token = RESERVED_KEYWORDS.get(result, Token(ID, result))
-        return token
+        token_type = RESERVED_KEYWORDS.get(result, TokenType.ID)
+        value = result if token_type == TokenType.ID else token_type.value
+        return Token(token_type, value, lineno, column)
 
     def get_next_token(self) -> Token:
         while self.current_char is not None:
@@ -177,49 +99,34 @@ class Lexer:
                 self.skip_comments()
                 continue
 
+            if self.current_char.isalpha():
+                return self._id()
+
             if self.current_char.isdigit():
                 return self.number()
 
             if self.current_char == ":" and self.peek() == "=":
+                lineno = self.lineno
+                column = self.column
                 self.advance()
                 self.advance()
-                return Token(ASSIGN, ":=")
+                return Token(TokenType.ASSIGN, ":=", lineno, column)
 
-            if self.current_char == ":":
+            try:
+                # get enum member by value, e.g.
+                # TokenType(';') --> TokenType.SEMI
+                token_type = TokenType(self.current_char)
+            except ValueError:
+                self.error()
+            else:
+                # create a token with a single-character lexeme as its value
+                token = Token(
+                    type=token_type,
+                    value=token_type.value,
+                    lineno=self.lineno,
+                    column=self.column,
+                )
                 self.advance()
-                return Token(COLON, ":")
+                return token
 
-            if self.current_char == ",":
-                self.advance()
-                return Token(COMMA, ",")
-
-            if self.current_char == "/":
-                self.advance()
-                return Token(FLOAT_DIV, "/")
-
-            if self.current_char == "+":
-                self.advance()
-                return Token(PLUS, "+")
-            if self.current_char == "-":
-                self.advance()
-                return Token(MINUS, "-")
-            if self.current_char == "*":
-                self.advance()
-                return Token(MULT, "*")
-            if self.current_char.isalpha():
-                return self._id()
-            if self.current_char == ";":
-                self.advance()
-                return Token(SEMI, ";")
-            if self.current_char == ".":
-                self.advance()
-                return Token(DOT, ".")
-            if self.current_char == "(":
-                self.advance()
-                return Token(LPAREN, "(")
-            if self.current_char == ")":
-                self.advance()
-                return Token(RPAREN, ")")
-            self.error()
-
-        return Token(EOF, None)
+        return Token(TokenType.EOF, None, self.lineno, self.column)

@@ -1,281 +1,250 @@
 from __future__ import annotations
 
-from typing import Any, List, Union
-from interpreters.pascal.lexer import Lexer, Token
-from interpreters.pascal.lexer import (
-    ASSIGN,
-    INTEGER,
-    PLUS,
-    MINUS,
-    EOF,
-    MULT,
-    INTEGER_DIV,
-    LPAREN,
-    RPAREN,
-    DOT,
-    BEGIN,
-    END,
-    ID,
-    SEMI,
-    VAR,
-    COMMA,
-    COLON,
-    REAL,
-    PROGRAM,
-    REAL_CONST,
-    INTEGER_CONST,
-    FLOAT_DIV,
+from errors import ErrorCode, ParserError
+from lexer import Lexer
+from lexer_constants import Token, TokenType
+from parser_constants import (
+    AST,
+    Assign,
+    BinOp,
+    Block,
+    Compound,
+    NoOp,
+    Num,
+    Param,
+    ProcedureDeclaration,
+    Program,
+    Type,
+    UnaryOp,
+    Var,
+    VarDeclaration,
 )
 
 
-class AST:
-    pass
-
-
-class NodeVisitor:
-    def visit(self, node: AST) -> Any:
-        method_name = f"visit_{type(node).__name__}"
-        visitor = getattr(self, method_name, self.generic_visit)
-        return visitor(node)
-
-    def generic_visit(self, node: AST) -> Any:
-        raise Exception(f"No visit_{type(node).__name__} method")
-
-
-class BinOp(AST):
-    def __init__(self, left: AST, op: Token, right: AST):
-        self.left = left
-        self.op = op
-        self.right = right
-
-
-class Num(AST):
-    def __init__(self, value: int, token: Token):
-        self.value = value
-        self.token = token
-
-
-class UnaryOp(AST):
-    def __init__(self, op: Token, expr: AST):
-        self.op = op
-        self.expr = expr
-
-
-class Compound(AST):
-    def __init__(self):
-        self.children = []
-
-
-class Assign(AST):
-    def __init__(self, left: Var, right: AST, token: Token):
-        self.left = left
-        self.right = right
-        self.token = token
-        
-class Program(AST):
-    def __init__(self, name: Token, block: AST):
-        self.name = name
-        self.block = block
-        
-class Block(AST):
-    def __init__(self, declarations: List[AST], compound_statement: AST):
-        self.declarations = declarations
-        self.compound_statement = compound_statement
-        
-class VarDeclaration(AST):
-    def __init__(self, var_node: Token, type_node: Token):
-        self.var_node = var_node
-        self.type_node = type_node
-        
-class Type(AST):
-    def __init__(self, token: Token):
-        self.token = token
-        self.value = token.value
-
-class NoOp(AST):
-    pass
-
-
-class Var(AST):
-    def __init__(self, token: Token):
-        self.token = token
-        self.value = token.value
-
-
 class Parser:
-    def __init__(self, text: str):
+    def __init__(self, text: str) -> None:
         self.lexer = Lexer(text)
         self.current_token = self.lexer.get_next_token()
 
-    def eat(self, token_type: str) -> None:
+    def error(self, error_code: ErrorCode, token: Token | None = None) -> None:
+        raise ParserError(
+            error_code=error_code,
+            token=token or self.current_token,
+            message=f"{error_code.value} -> {token or self.current_token}",
+        )
+
+    def eat(self, token_type: TokenType) -> None:
         if self.current_token.type == token_type:
             self.current_token = self.lexer.get_next_token()
         else:
-            self.lexer.error()
+            self.error(ErrorCode.UNEXPECTED_TOKEN, self.current_token)
 
-    def program(self) -> AST:
-        """program : compound_statement DOT""
-        Parse the program and return the AST
-        Returns:
-            AST: The AST of the program
-        """
-        self.eat(PROGRAM)
+    def program(self) -> Program:
+        """program : PROGRAM variable SEMI block DOT"""
+        self.eat(TokenType.PROGRAM)
         var_node = self.variable()
-        self.eat(DOT)
+        self.eat(TokenType.SEMI)
         block_node = self.block()
-        program_node = Program(var_node.token, block_node)
+        program_node = Program(var_node, block_node)
+        self.eat(TokenType.DOT)
         return program_node
-    
-    def block(self) -> AST:
+
+    def block(self) -> Block:
+        """block : declarations compound_statement"""
         declaration_nodes = self.declarations()
         compound_statement_node = self.compound_statement()
-        node = Block(declaration_nodes, compound_statement_node)
-        return node
-    
-    def declarations(self) -> List[AST]:
-        declarations = []
-        if self.current_token.type == VAR:
-            self.eat(VAR)
-            while self.current_token.type == ID:
-                var_decl = self.variable_declaration()
-                declarations.extend(var_decl)
-                self.eat(SEMI)
+        return Block(declaration_nodes, compound_statement_node)
+
+    def declarations(self) -> list[AST]:
+        """declarations : (VAR (variable_declaration SEMI)+)*
+                        | (PROCEDURE ID (LPAREN formal_parameter_list RPAREN)? SEMI block SEMI)*
+                        | empty
+        """
+        declarations: list[AST] = []
+
+        while self.current_token.type == TokenType.VAR:
+            self.eat(TokenType.VAR)
+            while self.current_token.type == TokenType.ID:
+                declarations.extend(self.variable_declaration())
+                self.eat(TokenType.SEMI)
+
+        while self.current_token.type == TokenType.PROCEDURE:
+            self.eat(TokenType.PROCEDURE)
+            proc_name = Var(self.current_token)
+            self.eat(TokenType.ID)
+
+            params: list[Param] = []
+            if self.current_token.type == TokenType.LPAREN:
+                self.eat(TokenType.LPAREN)
+                params = self.formal_parameter_list()
+                self.eat(TokenType.RPAREN)
+
+            self.eat(TokenType.SEMI)
+            block_node = self.block()
+            declarations.append(ProcedureDeclaration(proc_name, params, block_node))
+            self.eat(TokenType.SEMI)
 
         return declarations
-    
-    def variable_declaration(self) -> List[AST]:
-       
-        var_nodes = [Var(self.current_token)] 
-        self.eat(ID)
-        
-        while self.current_token.type == COMMA:
-            self.eat(COMMA)
-            var_nodes.append(Var(self.current_token))
-            self.eat(ID)
-            
-        self.eat(COLON)
+
+    def formal_parameter_list(self) -> list[Param]:
+        """formal_parameter_list : formal_parameters
+                                 | formal_parameters SEMI formal_parameter_list
+                                 | empty
+        """
+        if self.current_token.type != TokenType.ID:
+            return []
+
+        param_nodes = self.formal_parameters()
+        while self.current_token.type == TokenType.SEMI:
+            self.eat(TokenType.SEMI)
+            param_nodes.extend(self.formal_parameters())
+        return param_nodes
+
+    def formal_parameters(self) -> list[Param]:
+        """formal_parameters : ID (COMMA ID)* COLON type_spec"""
+        param_tokens = [self.current_token]
+        self.eat(TokenType.ID)
+
+        while self.current_token.type == TokenType.COMMA:
+            self.eat(TokenType.COMMA)
+            param_tokens.append(self.current_token)
+            self.eat(TokenType.ID)
+
+        self.eat(TokenType.COLON)
         type_node = self.type_spec()
-        var_declarations = [VarDeclaration(var_node, type_node) for var_node in var_nodes]
-        return var_declarations
-    
-    def type_spec(self) -> AST:
+        return [Param(Var(token), type_node) for token in param_tokens]
+
+    def variable_declaration(self) -> list[AST]:
+        """variable_declaration : ID (COMMA ID)* COLON type_spec"""
+        var_nodes = [Var(self.current_token)]
+        self.eat(TokenType.ID)
+
+        while self.current_token.type == TokenType.COMMA:
+            self.eat(TokenType.COMMA)
+            var_nodes.append(Var(self.current_token))
+            self.eat(TokenType.ID)
+
+        self.eat(TokenType.COLON)
+        type_node = self.type_spec()
+        return [VarDeclaration(var_node, type_node) for var_node in var_nodes]
+
+    def type_spec(self) -> Type:
+        """type_spec : INTEGER | REAL"""
         token = self.current_token
-        if self.current_token.type == INTEGER:
-            self.eat(INTEGER)
-        elif self.current_token.type == REAL:
-            self.eat(REAL)
+        if token.type == TokenType.INTEGER:
+            self.eat(TokenType.INTEGER)
+        elif token.type == TokenType.REAL:
+            self.eat(TokenType.REAL)
+        else:
+            self.error(ErrorCode.INVALID_TYPE, token)
         return Type(token)
 
-    def compound_statement(self) -> AST:
-        """compound_statement : BEGIN statement_list END""
-        Parse the compound statement and return the AST.
-        Returns:
-            AST: The AST of the compound statement
-        """
-        self.eat(BEGIN)
+    def compound_statement(self) -> Compound:
+        """compound_statement : BEGIN statement_list END"""
+        self.eat(TokenType.BEGIN)
         nodes = self.statement_list()
-        self.eat(END)
+        self.eat(TokenType.END)
         root = Compound()
         for node in nodes:
             root.children.append(node)
         return root
 
-    def statement_list(self) -> List[AST]:
+    def statement_list(self) -> list[AST]:
         """statement_list : statement
-        | statement SEMI statement_list""
-        Parse the statement list and return the AST.
-        Returns:
-            List[AST]: The AST of the statement list
+                          | statement SEMI statement_list
         """
         node = self.statement()
-        results = [node]
-        while self.current_token.type == SEMI:
-            self.eat(SEMI)
+        results: list[AST] = [node]
+        while self.current_token.type == TokenType.SEMI:
+            self.eat(TokenType.SEMI)
             results.append(self.statement())
-        if self.current_token.type == ID:
-            self.lexer.error()
+        if self.current_token.type == TokenType.ID:
+            self.error(ErrorCode.UNEXPECTED_TOKEN, self.current_token)
         return results
 
     def statement(self) -> AST:
         """statement : compound_statement
-        | assignment_statement"""
-        if self.current_token.type == BEGIN:
+                     | assignment_statement
+                     | empty
+        """
+        if self.current_token.type == TokenType.BEGIN:
             return self.compound_statement()
-        elif self.current_token.type == ID:
+        if self.current_token.type == TokenType.ID:
             return self.assignment_statement()
-
         return self.empty()
 
-    def assignment_statement(self) -> AST:
+    def assignment_statement(self) -> Assign:
         """assignment_statement : variable ASSIGN expr"""
         left = self.variable()
         assign_token = self.current_token
-        self.eat(ASSIGN)
+        self.eat(TokenType.ASSIGN)
         right = self.expr()
         return Assign(left, right, assign_token)
 
-    def variable(self) -> AST:
+    def variable(self) -> Var:
         """variable : ID"""
         node = Var(self.current_token)
-        self.eat(ID)
+        self.eat(TokenType.ID)
         return node
 
-    def empty(self) -> AST:
+    def empty(self) -> NoOp:
         """empty :"""
         return NoOp()
 
-    def factor(self) -> Union[int, Num, UnaryOp]:
+    def factor(self) -> AST:
+        """factor : PLUS factor
+                  | MINUS factor
+                  | INTEGER_CONST
+                  | REAL_CONST
+                  | LPAREN expr RPAREN
+                  | variable
+        """
+        token = self.current_token
 
-        if self.current_token.type == PLUS:
-            token = self.current_token
-            self.eat(PLUS)
+        if token.type == TokenType.PLUS:
+            self.eat(TokenType.PLUS)
             return UnaryOp(token, self.factor())
-        if self.current_token.type == MINUS:
-            token = self.current_token
-            self.eat(MINUS)
+        if token.type == TokenType.MINUS:
+            self.eat(TokenType.MINUS)
             return UnaryOp(token, self.factor())
-        
-        if self.current_token.type == REAL_CONST:
-            
-            num_node = Num(self.current_token.value, self.current_token)
-            self.eat(REAL_CONST)
-            return num_node
-
-        if self.current_token.type == LPAREN:
-            self.eat(LPAREN)
-            value = self.expr()
-            self.eat(RPAREN)
-            return value
-        if self.current_token.type == INTEGER_CONST:
-            num_node = Num(self.current_token.value, self.current_token)
-            self.eat(INTEGER_CONST)
-            return num_node
+        if token.type == TokenType.REAL_CONST:
+            self.eat(TokenType.REAL_CONST)
+            return Num(token.value, token)
+        if token.type == TokenType.INTEGER_CONST:
+            self.eat(TokenType.INTEGER_CONST)
+            return Num(token.value, token)
+        if token.type == TokenType.LPAREN:
+            self.eat(TokenType.LPAREN)
+            node = self.expr()
+            self.eat(TokenType.RPAREN)
+            return node
 
         return self.variable()
 
     def term(self) -> AST:
+        """term : factor ((MUL | INTEGER_DIV | FLOAT_DIV) factor)*"""
         node = self.factor()
-
-        while self.current_token.type in (MULT, INTEGER_DIV, FLOAT_DIV):
+        while self.current_token.type in (
+            TokenType.MUL,
+            TokenType.INTEGER_DIV,
+            TokenType.FLOAT_DIV,
+        ):
             token = self.current_token
             self.eat(token.type)
             node = BinOp(node, token, self.factor())
-
         return node
 
     def expr(self) -> AST:
+        """expr : term ((PLUS | MINUS) term)*"""
         node = self.term()
-        while self.current_token.type in (PLUS, MINUS):
+        while self.current_token.type in (TokenType.PLUS, TokenType.MINUS):
             token = self.current_token
             self.eat(token.type)
             node = BinOp(node, token, self.term())
-           
         return node
 
-    def parse(self) -> AST:
+    def parse(self) -> Program:
         node = self.program()
-        if self.current_token.type != EOF:
-            self.lexer.error()
+        if self.current_token.type != TokenType.EOF:
+            self.error(ErrorCode.UNEXPECTED_TOKEN, self.current_token)
         return node
-    
-

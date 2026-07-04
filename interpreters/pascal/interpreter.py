@@ -1,53 +1,62 @@
-from interpreters.pascal.lexer import FLOAT_DIV, INTEGER_DIV, MINUS, MULT, PLUS
-from interpreters.pascal.parser import (
-    BinOp,
-    NodeVisitor,
-    Parser,
-    Num,
-    UnaryOp,
-    Compound,
-    NoOp,
+from typing import Any
+
+from errors import ErrorCode, SemanticError
+from lexer_constants import TokenType
+from parser import Parser
+from parser_constants import (
     Assign,
-    Var,
-    Program,
+    BinOp,
     Block,
-    VarDeclaration,
+    Compound,
+    NodeVisitor,
+    NoOp,
+    Num,
+    ProcedureDeclaration,
+    Program,
     Type,
+    UnaryOp,
+    Var,
+    VarDeclaration,
 )
 
 
-
 class Interpreter(NodeVisitor):
-    def __init__(self, text: str):
+    def __init__(self, text: str) -> None:
         self.parser = Parser(text)
-        self.GLOBAL_SCOPE = {}
+        self.GLOBAL_SCOPE: dict[str, Any] = {}
 
-    def visit_BinOp(self, node: BinOp) -> int:
+    def visit_BinOp(self, node: BinOp) -> int | float:
         left = self.visit(node.left)
         right = self.visit(node.right)
-        if node.op.type == PLUS:
+        if node.op.type == TokenType.PLUS:
             return left + right
-        elif node.op.type == MINUS:
+        if node.op.type == TokenType.MINUS:
             return left - right
-        elif node.op.type == MULT:
+        if node.op.type == TokenType.MUL:
             return left * right
-        elif node.op.type == INTEGER_DIV:
+        if node.op.type == TokenType.INTEGER_DIV:
             return left // right
-        elif node.op.type == FLOAT_DIV:
+        if node.op.type == TokenType.FLOAT_DIV:
             return left / right
-        else:
-            raise Exception(f"Invalid operator: {node.op.type}")
+        raise SemanticError(
+            error_code=ErrorCode.INVALID_OPERATION,
+            token=node.op,
+            message=f"{ErrorCode.INVALID_OPERATION.value} -> {node.op.type}",
+        )
 
-    def visit_Num(self, node: Num) -> int:
+    def visit_Num(self, node: Num) -> int | float:
         return node.value
 
-    def visit_UnaryOp(self, node: UnaryOp) -> int:
-        if node.op.type == PLUS:
+    def visit_UnaryOp(self, node: UnaryOp) -> int | float:
+        if node.op.type == TokenType.PLUS:
             return +self.visit(node.expr)
-        elif node.op.type == MINUS:
+        if node.op.type == TokenType.MINUS:
             return -self.visit(node.expr)
-
-        raise Exception(f"Invalid operator: {node.op.type}")
+        raise SemanticError(
+            error_code=ErrorCode.INVALID_OPERATION,
+            token=node.op,
+            message=f"{ErrorCode.INVALID_OPERATION.value} -> {node.op.type}",
+        )
 
     def visit_Compound(self, node: Compound) -> None:
         for child in node.children:
@@ -60,34 +69,41 @@ class Interpreter(NodeVisitor):
         var_name = node.left.value
         self.GLOBAL_SCOPE[var_name] = self.visit(node.right)
 
-    def visit_Var(self, node: Var):
+    def visit_Var(self, node: Var) -> Any:
         var_name = node.value
         value = self.GLOBAL_SCOPE.get(var_name)
         if value is None:
-            raise Exception(f"Variable {var_name} is not defined")
+            raise SemanticError(
+                error_code=ErrorCode.ID_NOT_FOUND,
+                token=node.token,
+                message=f"{ErrorCode.ID_NOT_FOUND.value} -> {var_name}",
+            )
         return value
 
-    def visit_Program(self, node: Program):
+    def visit_Program(self, node: Program) -> dict[str, Any]:
         self.visit(node.block)
         return self.GLOBAL_SCOPE
 
-    def visit_Block(self, node: Block):
+    def visit_Block(self, node: Block) -> None:
         for declaration in node.declarations:
             self.visit(declaration)
         self.visit(node.compound_statement)
 
-    def visit_VarDeclaration(self, node: VarDeclaration):
+    def visit_VarDeclaration(self, node: VarDeclaration) -> None:
         pass
 
-    def visit_Type(self, node: Type):
+    def visit_ProcedureDeclaration(self, node: ProcedureDeclaration) -> None:
         pass
 
-    def interpret(self) -> int:
+    def visit_Type(self, node: Type) -> None:
+        pass
+
+    def interpret(self) -> dict[str, Any]:
         node = self.parser.parse()
         return self.visit(node)
 
 
-def main():
+def main() -> None:
     while True:
         try:
             text = input("calc> ")
