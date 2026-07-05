@@ -192,6 +192,9 @@ class SemanticAnalyzer(NodeVisitor):
                 token=node.left.token,
                 message=f"{ErrorCode.ID_NOT_FOUND.value} -> {var_name}",
             )
+        
+        assert var_symbol is not None
+        node.left.symbol = var_symbol if isinstance(var_symbol, VarSymbol) else None
         self.visit(node.right)
 
     def visit_Var(self, node: Var) -> Symbol:
@@ -203,7 +206,9 @@ class SemanticAnalyzer(NodeVisitor):
                 token=node.token,
                 message=f"{ErrorCode.ID_NOT_FOUND.value} -> {var_name}",
             )
+        
         assert var_symbol is not None
+        node.symbol = var_symbol if isinstance(var_symbol, VarSymbol) else None
         return var_symbol
 
     def visit_ProcedureDeclaration(self, node: ProcedureDeclaration) -> None:

@@ -1,3 +1,5 @@
+from pascal.symbols import SemanticAnalyzer
+from pascal.symbols import VarSymbol
 from parser_constants import AST
 from call_stack import ARType
 from call_stack import ActivationRecord
@@ -72,7 +74,9 @@ class Interpreter(NodeVisitor):
 
     def visit_Assign(self, node: Assign) -> None:
         var_name = node.left.value
-        ar = self.call_stack.peek()
+        var_symbol = node.left.symbol
+        assert var_symbol is not None
+        ar = self._get_activation_record(var_symbol)
         if ar is None:
             raise SemanticError(
                 error_code=ErrorCode.UNEXPECTED_ERROR,
@@ -83,7 +87,9 @@ class Interpreter(NodeVisitor):
 
     def visit_Var(self, node: Var) -> Any:
         var_name = node.value
-        ar = self.call_stack.peek()
+        var_symbol = node.symbol
+        assert var_symbol is not None
+        ar = self._get_activation_record(var_symbol)
         if ar is None:
             raise SemanticError(
                 error_code=ErrorCode.UNEXPECTED_ERROR,
@@ -113,34 +119,35 @@ class Interpreter(NodeVisitor):
 
         self.call_stack.pop()
 
-
     def visit_Block(self, node: Block) -> None:
         for declaration in node.declarations:
             self.visit(declaration)
         self.visit(node.compound_statement)
 
     def visit_VarDeclaration(self, node: VarDeclaration) -> None:
-        pass
+        ar = self.call_stack.peek()
+        assert ar is not None
+        # Default value
+        ar[node.var_node.value] = 0
 
     def visit_ProcedureDeclaration(self, node: ProcedureDeclaration) -> None:
         pass
 
     def visit_Type(self, node: Type) -> None:
         pass
-    
+
     def visit_ProcedureCall(self, node: ProcedureCall) -> None:
         proc_name = node.proc_name
-        
+
         proc_symbol = node.proc_symbol
         assert proc_symbol is not None
-        
-        ar = ActivationRecord(
-            proc_name, 
-            ARType.PROCEDURE,
-            proc_symbol.scope_level + 1
-        )
-        
 
+        ar = ActivationRecord(
+            proc_name,
+            ARType.PROCEDURE,
+            proc_symbol.scope_level + 1,
+            self.call_stack.peek(),
+        )
 
         formal_params = proc_symbol.params
         # Actual params when the procedure is called
@@ -148,16 +155,29 @@ class Interpreter(NodeVisitor):
 
         for param_symbol, argument_node in zip(formal_params, actual_params):
             ar[param_symbol.name] = self.visit(argument_node)
-            
+
         self.call_stack.push(ar)
         assert proc_symbol.block_ast is not None
-        self.visit(proc_symbol.block_ast) 
-        
+        self.visit(proc_symbol.block_ast)
+
         self.call_stack.pop()
 
     def interpret(self) -> dict[str, Any]:
         node = self.parser.parse()
+        SemanticAnalyzer().visit(node)
         return self.visit(node)
+    
+    def _get_activation_record(self, symbol: VarSymbol) -> ActivationRecord:
+        ar = self.call_stack.peek()
+        assert ar is not None
+        
+        offset = ar.nesting_level - symbol.scope_level
+        
+        for _ in range(offset):
+            assert ar.static_link is not None
+            ar = ar.static_link
+            
+        return ar
 
 
 def main() -> None:

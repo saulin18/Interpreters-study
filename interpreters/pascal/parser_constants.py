@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 
-from pascal.symbols import ProcedureSymbol
+from pascal.symbols import ProcedureSymbol, VarSymbol
 
 from errors import ErrorCode, ParserError
 from lexer_constants import Token
@@ -34,9 +34,10 @@ class BinOp(AST):
         
     
 class Var(AST):
-    def __init__(self, token: Token):
+    def __init__(self, token: Token, symbol: VarSymbol | None = None):
         self.token = token
         self.value: str = token.value
+        self.symbol: VarSymbol | None = symbol
 
 
 class Num(AST):
@@ -74,10 +75,11 @@ class VarDeclaration(AST):
 
     
 class Assign(AST):
-    def __init__(self, left: Var, right: AST, token: Token):
+    def __init__(self, left: Var, right: AST, token: Token, symbol: VarSymbol | None = None):
         self.left = left
         self.right = right
         self.token = token
+        self.symbol: VarSymbol | None = symbol
         
 class Param(AST):
     def __init__(self, var_node: Var, type_node: Type):
