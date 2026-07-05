@@ -131,13 +131,16 @@ class Interpreter(NodeVisitor):
     def visit_ProcedureCall(self, node: ProcedureCall) -> None:
         proc_name = node.proc_name
         
-        ar = ActivationRecord(
-            proc_name, ARType.PROCEDURE,
-            2
-        )
-        
         proc_symbol = node.proc_symbol
         assert proc_symbol is not None
+        
+        ar = ActivationRecord(
+            proc_name, 
+            ARType.PROCEDURE,
+            proc_symbol.scope_level + 1
+        )
+        
+
 
         formal_params = proc_symbol.params
         # Actual params when the procedure is called

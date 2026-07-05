@@ -23,9 +23,10 @@ from parser_constants import (
 
 
 class Symbol:
-    def __init__(self, name: str, type: Symbol | None = None) -> None:
+    def __init__(self, name: str, type: Symbol | None = None, scope_level: int = 0) -> None:
         self.name = name
         self.type = type
+        self.scope_level = scope_level
 
     def __str__(self) -> str:
         return self.name
@@ -93,6 +94,7 @@ class SymbolTable:
         self.define(BuiltInTypeSymbol(TokenType.REAL.value))
 
     def define(self, symbol: Symbol) -> None:
+        symbol.scope_level = self.scope_level 
         self.symbols[symbol.name] = symbol
 
     def lookup(self, name: str, current_scope_only: bool = False) -> Symbol | None:
