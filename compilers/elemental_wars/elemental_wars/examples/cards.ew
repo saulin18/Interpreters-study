@@ -1,0 +1,47 @@
+Element Water
+{
+    weak = Earth;
+    strong = Fire;
+};
+
+Element Fire
+{
+    weak = Water;
+    strong = Air;
+};
+
+Element Air
+{
+    weak = Fire;
+    strong = Earth;
+};
+
+Element Earth
+{
+    weak = Air;
+    strong = Water;
+};
+
+Card Zuko
+{
+    power = 1 + 5 / 2 + 4 * 3;
+    elements = Fire;
+};
+
+Card Katara
+{
+    power = 15;
+    elements = Water;
+};
+
+Card Toph
+{
+    power = (10 + 4) * 2 / 4 - 12 / 4 / 2;
+    elements = Earth;
+};
+
+Card Aang
+{
+    power = 30;
+    elements = Air;
+};

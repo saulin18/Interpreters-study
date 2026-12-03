@@ -1,0 +1,11 @@
+Element Fire
+{
+    weak = ;
+    strong = ;
+};
+
+Card Zuko
+{
+    power = 3 * + 2;
+    elements = Fire;
+};

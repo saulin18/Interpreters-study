@@ -1,0 +1,29 @@
+Element Fire
+{
+    weak = Water;
+    strong = Earth Earth;
+};
+
+Element Fire
+{
+    weak = ;
+    strong = ;
+};
+
+Card Zuko
+{
+    power = "very strong";
+    elements = Fire Lightning;
+};
+
+Card Katara
+{
+    power = 10 + "water";
+    elements = Fire;
+};
+
+Card Katara
+{
+    power = 15;
+    elements = ;
+};

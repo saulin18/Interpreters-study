@@ -1,0 +1,5 @@
+Card Zuko
+{
+    power = 10 @ 2;
+    elements = Fire;
+};
